@@ -1,0 +1,40 @@
+[Unit]
+Description=NASA cFS Satellite ADCS Flight Software
+# Đảm bảo hệ thống tệp, thiết bị I2C/PWM và mạng đã sẵn sàng trước khi chạy
+After=local-fs.target systemd-udev-settle.service network.target
+Wants=systemd-udev-settle.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/pi/adcs_cfs/build-native_std/exe/cpu1
+
+# Các biến môi trường cấu hình phần cứng
+Environment="ACT_APP_BACKEND=gpio"
+Environment="ACT_APP_PWM_DIR=/sys/class/pwm/pwmchip0/pwm0"
+Environment="ACT_APP_GPIO_ENABLE=none"
+Environment="ACT_APP_GPIO_DIR=535"
+Environment="ACT_APP_GPIO_BRAKE=none"
+Environment="ACT_APP_RAD_S_PER_DUTY=0.5"
+Environment="ACT_APP_DUTY_MAX_PCT=90"
+Environment="IMU_APP_BACKEND=i2c"
+Environment="IMU_APP_I2C_DEVICE=/dev/i2c-1"
+Environment="LIGHT_APP_BACKEND=i2c"
+Environment="LIGHT_APP_I2C_DEVICE=/dev/i2c-1"
+
+# Bước chuẩn bị: Đảm bảo kênh PWM0 đã được export trước khi khởi chạy cFS
+ExecStartPre=/bin/bash -c 'if [ ! -d /sys/class/pwm/pwmchip0/pwm0 ]; then echo 0 > /sys/class/pwm/pwmchip0/export && sleep 0.5; fi'
+
+# Lệnh khởi chạy chính thức (không cần sudo vì service đã chạy dưới quyền root)
+ExecStart=/home/pi/adcs_cfs/build-native_std/exe/cpu1/core-cpu1
+
+# Tự động khởi động lại sau 3 giây nếu chương trình gặp lỗi/crash
+Restart=always
+RestartSec=3
+
+# Đẩy log của cFS ra journald để dễ theo dõi
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
