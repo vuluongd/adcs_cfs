@@ -17,6 +17,16 @@ Environment="ACT_APP_GPIO_DIR=535"
 Environment="ACT_APP_GPIO_BRAKE=none"
 Environment="ACT_APP_RAD_S_PER_DUTY=0.5"
 Environment="ACT_APP_DUTY_MAX_PCT=90"
+# Speed input of the motor driver is INVERTED: line HIGH = stop. The code keeps the PWM always enabled
+# (duty 0 = stop) and never disables it. 0 = non-inverted driver.
+Environment="ACT_APP_PWM_INVERT=1"
+# Encoder A/B on GPIO17/27 (BCM line offsets, NOT sysfs numbers). 100 PPR x4 = 400 edges/rev.
+Environment="ACT_APP_USE_ENCODER=1"
+Environment="ACT_APP_GPIO_ENC_A=17"
+Environment="ACT_APP_GPIO_ENC_B=27"
+Environment="ACT_APP_ENC_CPR=400"
+# Set to -1 if a command in the CCW direction reads a negative speed (or swap the A/B wires)
+Environment="ACT_APP_ENC_SIGN=1"
 Environment="IMU_APP_BACKEND=i2c"
 Environment="IMU_APP_I2C_DEVICE=/dev/i2c-1"
 Environment="LIGHT_APP_BACKEND=i2c"
@@ -27,6 +37,11 @@ ExecStartPre=/bin/bash -c 'if [ ! -d /sys/class/pwm/pwmchip0/pwm0 ]; then echo 0
 
 # Lệnh khởi chạy chính thức (không cần sudo vì service đã chạy dưới quyền root)
 ExecStart=/home/pi/adcs_cfs/build-native_std/exe/cpu1/core-cpu1
+
+# Whatever way cFS stops (exit, crash, systemctl stop): force the speed line to the STOP level.
+# Inverted driver: polarity "inversed" -> duty 0 is a constantly HIGH line; otherwise duty = period is.
+# (Disabling the PWM would drop the pin LOW = full speed, so the channel is left enabled.)
+ExecStopPost=/bin/bash -c 'd=/sys/class/pwm/pwmchip0/pwm0; [ -d $$d ] || exit 0; if [ "$$(cat $$d/polarity)" = inversed ]; then echo 0 > $$d/duty_cycle; else cat $$d/period > $$d/duty_cycle; fi'
 
 # Tự động khởi động lại sau 3 giây nếu chương trình gặp lỗi/crash
 Restart=always
