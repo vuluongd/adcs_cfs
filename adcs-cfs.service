@@ -1,0 +1,32 @@
+[Unit]
+Description=NASA cFS Satellite ADCS Flight Software
+After=local-fs.target systemd-udev-settle.service network.target
+Wants=systemd-udev-settle.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/pi3/adcs_cfs/build-native_std/exe/cpu1
+
+Environment="ACT_APP_BACKEND=gpio"
+Environment="ACT_APP_PWM_DIR=/sys/class/pwm/pwmchip0/pwm0"
+Environment="ACT_APP_GPIO_ENABLE=none"
+Environment="ACT_APP_GPIO_DIR=535"
+Environment="ACT_APP_GPIO_BRAKE=none"
+Environment="ACT_APP_RAD_S_PER_DUTY=0.5"
+Environment="ACT_APP_DUTY_MAX_PCT=90"
+Environment="IMU_APP_BACKEND=i2c"
+Environment="IMU_APP_I2C_DEVICE=/dev/i2c-1"
+Environment="LIGHT_APP_BACKEND=i2c"
+Environment="LIGHT_APP_I2C_DEVICE=/dev/i2c-1"
+
+ExecStartPre=/bin/bash -c 'if [ ! -d /sys/class/pwm/pwmchip0/pwm0 ]; then echo 0 > /sys/class/pwm/pwmchip0/export && sleep 0.5; fi'
+ExecStart=/home/pi3/adcs_cfs/build-native_std/exe/cpu1/core-cpu1
+
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

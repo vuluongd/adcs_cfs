@@ -15,7 +15,7 @@ void ACT_MotorDefaultConfig(ACT_MotorConfig_t *cfg)
     *cfg = (ACT_MotorConfig_t){
         .omega_max_rad_s = 300.0f, 
         .slew_rad_s2     = 60.0f,   /* 0 -> 300 rad/s in 5 s                           */
-        .pwm_freq_hz     = 20000.0f,
+        .pwm_freq_hz     = 1000.0f,
         .duty_min_pct    = 10.0f,   
         .duty_max_pct    = 95.0f,   /* keep margin below 100 %                          */
         .rad_s_per_duty  = 3.0f,    /* TODO bench: 100 % -> 300 rad/s is a GUESS        */
@@ -146,8 +146,8 @@ static int ACT_GpioOpen(ACT_Motor_t *m)
 
     ACT_PwmCloseFds(m);
 
-    if (ACT_GpioExportOut(ACT_Env("ACT_APP_GPIO_ENABLE", "23")) != 0 ||
-        ACT_GpioExportOut(ACT_Env("ACT_APP_GPIO_DIR", "24")) != 0 ||
+    if (ACT_GpioExportOut(ACT_Env("ACT_APP_GPIO_ENABLE", "24")) != 0 ||
+        ACT_GpioExportOut(ACT_Env("ACT_APP_GPIO_DIR", "23")) != 0 ||
         ACT_GpioExportOut(ACT_Env("ACT_APP_GPIO_BRAKE", "25")) != 0)
         return -1;
 
@@ -190,8 +190,8 @@ static void ACT_GpioSafeOff(void)
 
     snprintf(path, sizeof(path), "%s/enable", pwmdir);
     (void)ACT_WriteStr(path, "0");
-    (void)ACT_GpioWrite(ACT_Env("ACT_APP_GPIO_ENABLE", "23"), 0);
-    (void)ACT_GpioWrite(ACT_Env("ACT_APP_GPIO_BRAKE", "25"), 0);
+    (void)ACT_GpioWrite(ACT_Env("ACT_APP_GPIO_ENABLE", "25"), 0);
+    (void)ACT_GpioWrite(ACT_Env("ACT_APP_GPIO_BRAKE", "24"), 0);
 }
 
 static void ACT_EnvFloat(const char *name, float *dst)
@@ -212,8 +212,8 @@ static int ACT_GpioApply(ACT_Motor_t *m)
     ACT_MotorState_t *s = &m->st;
 
     if (ACT_GpioWrite(ACT_Env("ACT_APP_GPIO_BRAKE", "25"), !s->braking) != 0) return -1; /* BRAKE low = brake */
-    if (ACT_GpioWrite(ACT_Env("ACT_APP_GPIO_DIR", "24"), s->direction > 0) != 0) return -1; /* high = CCW */
-    if (ACT_GpioWrite(ACT_Env("ACT_APP_GPIO_ENABLE", "23"), s->enabled) != 0) return -1;
+    if (ACT_GpioWrite(ACT_Env("ACT_APP_GPIO_DIR", "23"), s->direction > 0) != 0) return -1; /* high = CCW */
+    if (ACT_GpioWrite(ACT_Env("ACT_APP_GPIO_ENABLE", "24"), s->enabled) != 0) return -1;
 
     snprintf(path, sizeof(path), "%s/enable", pwmdir);
     if (s->duty_pct > 0.0f)
