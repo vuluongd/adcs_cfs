@@ -36,7 +36,8 @@ typedef struct ADCS_APP_DisplayParam_Payload
 
 /*************************************************************************/
 /*
-** SET_MODE: 0 = DISABLED (không gửi lệnh bánh đà, bánh đà được dừng), 1 = TRACKING (bám ánh sáng)
+** SET_MODE: 0 = DISABLED (không gửi lệnh bánh đà, bánh đà được dừng), 1 = TRACKING (bám ánh sáng),
+**           2 = ANGLE (bám góc tương đối đặt từ trạm mặt đất; vào mode 2 thì giữ thân tại chỗ)
 */
 typedef struct ADCS_APP_SetMode_Payload
 {
@@ -55,14 +56,24 @@ typedef struct ADCS_APP_SetParams_Payload
 } ADCS_APP_SetParams_Payload_t;
 
 /*
+** SET_TARGET_ANGLE: góc cần quay, TƯƠNG ĐỐI so với vị trí thân lúc nhận lệnh.
+** Dương = quay sang phải (cùng quy ước với bearing của light_app), |góc| <= pi rad.
+** Lệnh tự chuyển sang mode 2. Bị từ chối nếu IMU chưa dùng được (chưa hiệu chuẩn xong...).
+*/
+typedef struct ADCS_APP_SetTargetAngle_Payload
+{
+    float AngleRad;
+} ADCS_APP_SetTargetAngle_Payload_t;
+
+/*
 ** Housekeeping
 */
 typedef struct ADCS_APP_HkTlm_Payload
 {
     uint8 CommandCounter;
     uint8 CommandErrorCounter;
-    uint8 Mode;            /**< 0 DISABLED, 1 TRACKING                         */
-    uint8 CtrlState;       /**< ADCS_Ctrl_State_t: 0 IDLE 1 LIGHT 2 IMU_HOLD 3 LOST */
+    uint8 Mode;            /**< 0 DISABLED, 1 TRACKING, 2 ANGLE                */
+    uint8 CtrlState;       /**< ADCS_Ctrl_State_t: 0 IDLE 1 LIGHT 2 IMU_HOLD 3 LOST 4 ANGLE */
     float ErrorRad;        /**< sai số góc, dương = ánh sáng bên phải          */
     float OmegaCmdRadS;    /**< tốc độ bánh đà đã gửi sang ACT_APP             */
     float WheelMeasRadS;   /**< tốc độ bánh đà đo được (WHEEL_DATA)            */
@@ -73,6 +84,8 @@ typedef struct ADCS_APP_HkTlm_Payload
     uint8 LightUsable;
     uint8 WheelValid;
     uint8 AllowSimulated;
+    float TargetAngleRad;  /**< mode 2: góc đặt tương đối, dương = phải        */
+    float RelAngleRad;     /**< mode 2: góc thân đã quay kể từ lúc nhận lệnh   */
 } ADCS_APP_HkTlm_Payload_t;
 
 #endif

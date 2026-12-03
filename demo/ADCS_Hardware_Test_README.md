@@ -215,7 +215,19 @@ Checklist:
 4. Che nguồn sáng tạm thời  
    - Có thể sang `IMU_HOLD`, sau đó `LOST` và dừng nếu mất dữ liệu tin cậy
 
-#### 5.4. Tắt mode
+#### 5.4. Mode 2: bám góc đặt từ trạm mặt đất
+- `python3 adcs_mode.py 2`: vào mode 2, thân được giữ tại vị trí hiện tại
+- `python3 adcs_angle.py 90`: quay 90 độ sang phải tính từ vị trí lúc gửi lệnh (âm = trái, tối đa ±180)
+  - Lệnh tự chuyển sang mode 2; bị từ chối nếu IMU chưa dùng được (đang hiệu chuẩn, dữ liệu cũ)
+  - Không gửi `RESET_ANGLE` cho IMU_APP khi đang ở mode 2: ADCS phát hiện góc nhảy, bỏ mục tiêu và giữ tại chỗ
+
+Checklist:
+- [ ] State = `ANGLE` (4), `TargetAngleRad` đúng góc đã gửi
+- [ ] `RelAngleRad` tăng dần tới `TargetAngleRad`, `ErrorRad` về trong vùng chết
+- [ ] Đo bằng thước đo góc: thân quay đúng chiều và đúng góc
+- [ ] Mất IMU: state `LOST`, bánh đà dừng; IMU về lại thì tiếp tục tới đúng góc cũ
+
+#### 5.5. Tắt mode
 - Chuyển mode về DISABLED
 - [ ] Bánh đà dừng
 - [ ] Không còn phát lệnh tốc độ mới
@@ -237,6 +249,7 @@ Checklist:
 | ACT quay âm |  |  |  |
 | ACT stop |  |  |  |
 | ADCS mode tracking |  |  |  |
+| ADCS mode 2 (góc đặt) |  |  |  |
 | Phản xạ theo ánh sáng |  |  |  |
 | Disable/stop an toàn |  |  |  |
 

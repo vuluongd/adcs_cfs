@@ -169,7 +169,7 @@ CFE_Status_t ADCS_APP_DisplayParamCmd(const ADCS_APP_DisplayParamCmd_t *Msg)
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * **/
-/* SET_MODE: 0 = DISABLED (stop wheel), 1 = TRACKING                          */
+/* SET_MODE: 0 = DISABLED (stop wheel), 1 = TRACKING, 2 = ANGLE              */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * **/
 CFE_Status_t ADCS_APP_SetModeCmd(const ADCS_APP_SetModeCmd_t *Msg)
 {
@@ -177,12 +177,37 @@ CFE_Status_t ADCS_APP_SetModeCmd(const ADCS_APP_SetModeCmd_t *Msg)
     {
         ADCS_APP_Data.CommandErrorCounter++;
         CFE_EVS_SendEvent(ADCS_APP_PARAM_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "ADCS: SET_MODE %lu rejected (0 = DISABLED, 1 = TRACKING)", (unsigned long)Msg->Payload.Mode);
+                          "ADCS: SET_MODE %lu rejected (0 = DISABLED, 1 = TRACKING, 2 = ANGLE)",
+                          (unsigned long)Msg->Payload.Mode);
         return CFE_STATUS_RANGE_ERROR;
     }
     ADCS_APP_Data.CommandCounter++;
     CFE_EVS_SendEvent(ADCS_APP_MODE_INF_EID, CFE_EVS_EventType_INFORMATION, "ADCS: mode = %s",
-                      Msg->Payload.Mode ? "TRACKING" : "DISABLED");
+                      Msg->Payload.Mode == 2u ? "ANGLE (holding position)"
+                                              : (Msg->Payload.Mode ? "TRACKING" : "DISABLED"));
+    return CFE_SUCCESS;
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * **/
+/* SET_TARGET_ANGLE: relative rotation from the current attitude, + = right   */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * **/
+CFE_Status_t ADCS_APP_SetTargetAngleCmd(const ADCS_APP_SetTargetAngleCmd_t *Msg)
+{
+    int rc = ADCS_APP_SetTargetAngle(Msg->Payload.AngleRad);
+
+    if (rc != ADCS_APP_ANGLE_OK)
+    {
+        ADCS_APP_Data.CommandErrorCounter++;
+        CFE_EVS_SendEvent(ADCS_APP_ANGLE_ERR_EID, CFE_EVS_EventType_ERROR,
+                          rc == ADCS_APP_ANGLE_NO_IMU
+                              ? "ADCS: SET_TARGET_ANGLE rejected, IMU not usable (calibrating / stale / invalid)"
+                              : "ADCS: SET_TARGET_ANGLE rejected, angle must be finite and within +-180 deg");
+        return CFE_STATUS_RANGE_ERROR;
+    }
+    ADCS_APP_Data.CommandCounter++;
+    CFE_EVS_SendEvent(ADCS_APP_ANGLE_INF_EID, CFE_EVS_EventType_INFORMATION,
+                      "ADCS: mode = ANGLE, rotate %.1f deg (+ = right) from current attitude",
+                      (double)Msg->Payload.AngleRad * 57.2957795131);
     return CFE_SUCCESS;
 }
 

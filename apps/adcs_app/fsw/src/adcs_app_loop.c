@@ -71,7 +71,7 @@ void ADCS_APP_ReceiveWheel(const CFE_SB_Buffer_t *buffer)
 
 bool ADCS_APP_SetMode(uint32 mode)
 {
-    if (mode > 1u)
+    if (mode > 2u)
     {
         return false;
     }
@@ -80,11 +80,34 @@ bool ADCS_APP_SetMode(uint32 mode)
         ADCS_APP_StopWheel();
     }
     ADCS_Ctrl_Reset(&ADCS_APP_Data.CtrlMem);
+    ADCS_Angle_Reset(&ADCS_APP_Data.AngleMem); /* mode 2: giữ tại chỗ cho tới khi có góc đặt */
     ADCS_APP_Data.CtrlOut.omega_cmd_rad_s = 0.0f;
     ADCS_APP_Data.CtrlOut.error_rad       = 0.0f;
     ADCS_APP_Data.CtrlOut.state           = ADCS_CTRL_IDLE;
     ADCS_APP_Data.Mode                    = (uint8)mode;
     return true;
+}
+
+int ADCS_APP_SetTargetAngle(float angle_rad)
+{
+    bool allow_sim = (ADCS_APP_Data.AllowSimulated != 0u);
+
+    if (!isfinite(angle_rad) || fabsf(angle_rad) > ADCS_CTRL_ANGLE_MAX_TARGET)
+    {
+        return ADCS_APP_ANGLE_BAD_VALUE;
+    }
+    /* Gốc là góc IMU NGAY LÚC NÀY, nên IMU phải đang dùng được. */
+    if (!ADCS_APP_ImuUsable(allow_sim))
+    {
+        return ADCS_APP_ANGLE_NO_IMU;
+    }
+    if (ADCS_APP_Data.Mode != 2u)
+    {
+        (void)ADCS_APP_SetMode(2u);
+    }
+    (void)ADCS_Angle_SetTarget(&ADCS_APP_Data.AngleMem, angle_rad, ADCS_APP_Data.Imu.angle_rad,
+                               ADCS_APP_Data.Imu.sample_counter);
+    return ADCS_APP_ANGLE_OK;
 }
 
 void ADCS_APP_OnWakeup(void)
@@ -121,13 +144,26 @@ void ADCS_APP_OnWakeup(void)
     in.bearing_rad   = ADCS_APP_Data.Light.bearing_rad;
     in.imu_usable    = ADCS_APP_Data.ImuOk;
     in.imu_angle_rad = ADCS_APP_Data.Imu.angle_rad;
+    in.imu_counter   = ADCS_APP_Data.Imu.sample_counter;
 
-    ADCS_Ctrl_Step(&ADCS_APP_Data.Params, &ADCS_APP_Data.CtrlMem, &in, dt, &out);
+    if (ADCS_APP_Data.Mode == 2u)
+    {
+        /* Mode 2: tham chiếu là góc đặt từ trạm mặt đất, không dùng light_app. */
+        if (ADCS_Ctrl_StepAngle(&ADCS_APP_Data.Params, &ADCS_APP_Data.AngleMem, &in, dt, &out))
+        {
+            CFE_EVS_SendEvent(ADCS_APP_ANGLE_RESET_EID, CFE_EVS_EventType_ERROR,
+                              "ADCS mode 2: IMU angle was reset (RESET_ANGLE / IMU_APP restart); target dropped, holding position");
+        }
+    }
+    else
+    {
+        ADCS_Ctrl_Step(&ADCS_APP_Data.Params, &ADCS_APP_Data.CtrlMem, &in, dt, &out);
+    }
 
     if (out.state != ADCS_APP_Data.CtrlOut.state)
     {
         CFE_EVS_SendEvent(ADCS_APP_CTRL_STATE_INF_EID, CFE_EVS_EventType_INFORMATION,
-                          "ADCS control state %u -> %u (0=IDLE 1=LIGHT 2=IMU_HOLD 3=LOST) err=%.2fdeg",
+                          "ADCS control state %u -> %u (0=IDLE 1=LIGHT 2=IMU_HOLD 3=LOST 4=ANGLE) err=%.2fdeg",
                           (unsigned int)ADCS_APP_Data.CtrlOut.state, (unsigned int)out.state,
                           (double)out.error_rad * 57.2957795131);
     }
@@ -161,4 +197,9 @@ void ADCS_APP_FillHk(void)
     h->LightUsable    = ADCS_APP_Data.LightOk ? 1 : 0;
     h->WheelValid     = (ADCS_APP_Data.WheelReceived && ADCS_APP_Data.Wheel.valid) ? 1 : 0;
     h->AllowSimulated = ADCS_APP_Data.AllowSimulated;
+    h->TargetAngleRad = ADCS_APP_Data.AngleMem.target_rad;
+    h->RelAngleRad    = ADCS_APP_Data.AngleMem.have_ref
+                            ? ADCS_APP_Data.Params.imu_right_sign *
+                                  (ADCS_APP_Data.AngleMem.last_imu_rad - ADCS_APP_Data.AngleMem.ref_imu_rad)
+                            : 0.0f;
 }

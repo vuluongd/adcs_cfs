@@ -1,0 +1,716 @@
+diff --git a/adcs_angle.py b/adcs_angle.py
+new file mode 100755
+index 0000000..9108573
+--- /dev/null
++++ b/adcs_angle.py
+@@ -0,0 +1,22 @@
++#!/usr/bin/env python3
++# Mode 2: dat goc quay TUONG DOI tinh tu vi tri hien tai cua than (tu chuyen sang mode 2).
++# Duong = quay sang phai (cung quy uoc voi bearing cua light_app), |goc| <= 180 do.
++import math, socket, struct, sys
++
++MID, CC, PORT = 0x18E8, 6, 1234     # ADCS_APP_CMD_MID, SET_TARGET_ANGLE, ci_lab cpu1
++
++if len(sys.argv) != 2:
++    sys.exit("dung: adcs_angle.py GOC_DO   (vd: 90 = quay phai 90 do, -45 = quay trai 45 do)")
++deg = float(sys.argv[1])
++if not -180.0 <= deg <= 180.0:
++    sys.exit("goc phai trong khoang -180..180 do")
++
++payload = struct.pack("<f", math.radians(deg))
++total = 8 + len(payload)
++pkt = bytearray(struct.pack(">HHH", MID, 0xC000, total - 7)) + bytes([CC, 0]) + payload
++c = 0xFF
++for b in pkt:
++    c ^= b
++pkt[7] = c
++print("gui:", bytes(pkt).hex())
++socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(bytes(pkt), ("127.0.0.1", PORT))
+diff --git a/adcs_mode.py b/adcs_mode.py
+index afbd09d..48b0534 100644
+--- a/adcs_mode.py
++++ b/adcs_mode.py
+@@ -14,8 +14,8 @@ def build(mode):
+     pkt[7] = c                           # checksum cFS: 0xFF xor mọi byte
+     return bytes(pkt)
+ 
+-if len(sys.argv) != 2 or sys.argv[1] not in ("0", "1"):
+-    sys.exit("dung: adcs_mode.py 0|1   (0 = DISABLED, 1 = TRACKING)")
++if len(sys.argv) != 2 or sys.argv[1] not in ("0", "1", "2"):
++    sys.exit("dung: adcs_mode.py 0|1|2   (0 = DISABLED, 1 = TRACKING, 2 = ANGLE: giu tai cho, roi dung adcs_angle.py)")
+ pkt = build(int(sys.argv[1]))
+ print("gui:", pkt.hex())
+ socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(pkt, ("127.0.0.1", PORT))
+\ No newline at end of file
+diff --git a/apps/adcs_app/config/default_adcs_app_fcncode_values.h b/apps/adcs_app/config/default_adcs_app_fcncode_values.h
+index 8f180e7..0fb403a 100644
+--- a/apps/adcs_app/config/default_adcs_app_fcncode_values.h
++++ b/apps/adcs_app/config/default_adcs_app_fcncode_values.h
+@@ -42,6 +42,7 @@ enum ADCS_APP_FunctionCode_
+     ADCS_APP_FunctionCode_DISPLAY_PARAM  = 3,
+     ADCS_APP_FunctionCode_SET_MODE       = 4,
+     ADCS_APP_FunctionCode_SET_PARAMS     = 5,
++    ADCS_APP_FunctionCode_SET_TARGET_ANGLE = 6,
+ };
+ 
+ #endif
+diff --git a/apps/adcs_app/config/default_adcs_app_msgdefs.h b/apps/adcs_app/config/default_adcs_app_msgdefs.h
+index c002774..8538215 100644
+--- a/apps/adcs_app/config/default_adcs_app_msgdefs.h
++++ b/apps/adcs_app/config/default_adcs_app_msgdefs.h
+@@ -36,7 +36,8 @@ typedef struct ADCS_APP_DisplayParam_Payload
+ 
+ /*************************************************************************/
+ /*
+-** SET_MODE: 0 = DISABLED (không gửi lệnh bánh đà, bánh đà được dừng), 1 = TRACKING (bám ánh sáng)
++** SET_MODE: 0 = DISABLED (không gửi lệnh bánh đà, bánh đà được dừng), 1 = TRACKING (bám ánh sáng),
++**           2 = ANGLE (bám góc tương đối đặt từ trạm mặt đất; vào mode 2 thì giữ thân tại chỗ)
+ */
+ typedef struct ADCS_APP_SetMode_Payload
+ {
+@@ -54,6 +55,16 @@ typedef struct ADCS_APP_SetParams_Payload
+     uint32 AllowSimulated;  /**< 1 = chấp nhận dữ liệu IMU/Light mô phỏng     */
+ } ADCS_APP_SetParams_Payload_t;
+ 
++/*
++** SET_TARGET_ANGLE: góc cần quay, TƯƠNG ĐỐI so với vị trí thân lúc nhận lệnh.
++** Dương = quay sang phải (cùng quy ước với bearing của light_app), |góc| <= pi rad.
++** Lệnh tự chuyển sang mode 2. Bị từ chối nếu IMU chưa dùng được (chưa hiệu chuẩn xong...).
++*/
++typedef struct ADCS_APP_SetTargetAngle_Payload
++{
++    float AngleRad;
++} ADCS_APP_SetTargetAngle_Payload_t;
++
+ /*
+ ** Housekeeping
+ */
+@@ -61,8 +72,8 @@ typedef struct ADCS_APP_HkTlm_Payload
+ {
+     uint8 CommandCounter;
+     uint8 CommandErrorCounter;
+-    uint8 Mode;            /**< 0 DISABLED, 1 TRACKING                         */
+-    uint8 CtrlState;       /**< ADCS_Ctrl_State_t: 0 IDLE 1 LIGHT 2 IMU_HOLD 3 LOST */
++    uint8 Mode;            /**< 0 DISABLED, 1 TRACKING, 2 ANGLE                */
++    uint8 CtrlState;       /**< ADCS_Ctrl_State_t: 0 IDLE 1 LIGHT 2 IMU_HOLD 3 LOST 4 ANGLE */
+     float ErrorRad;        /**< sai số góc, dương = ánh sáng bên phải          */
+     float OmegaCmdRadS;    /**< tốc độ bánh đà đã gửi sang ACT_APP             */
+     float WheelMeasRadS;   /**< tốc độ bánh đà đo được (WHEEL_DATA)            */
+@@ -73,6 +84,8 @@ typedef struct ADCS_APP_HkTlm_Payload
+     uint8 LightUsable;
+     uint8 WheelValid;
+     uint8 AllowSimulated;
++    float TargetAngleRad;  /**< mode 2: góc đặt tương đối, dương = phải        */
++    float RelAngleRad;     /**< mode 2: góc thân đã quay kể từ lúc nhận lệnh   */
+ } ADCS_APP_HkTlm_Payload_t;
+ 
+ #endif
+diff --git a/apps/adcs_app/config/default_adcs_app_msgstruct.h b/apps/adcs_app/config/default_adcs_app_msgstruct.h
+index 6ffd8e5..cafe4b5 100644
+--- a/apps/adcs_app/config/default_adcs_app_msgstruct.h
++++ b/apps/adcs_app/config/default_adcs_app_msgstruct.h
+@@ -73,6 +73,12 @@ typedef struct
+     ADCS_APP_SetMode_Payload_t Payload;
+ } ADCS_APP_SetModeCmd_t;
+ 
++typedef struct
++{
++    CFE_MSG_CommandHeader_t           CommandHeader;
++    ADCS_APP_SetTargetAngle_Payload_t Payload;
++} ADCS_APP_SetTargetAngleCmd_t;
++
+ typedef struct
+ {
+     CFE_MSG_CommandHeader_t      CommandHeader;
+diff --git a/apps/adcs_app/fsw/inc/adcs_app_control.h b/apps/adcs_app/fsw/inc/adcs_app_control.h
+index 6a8d611..e02c790 100644
+--- a/apps/adcs_app/fsw/inc/adcs_app_control.h
++++ b/apps/adcs_app/fsw/inc/adcs_app_control.h
+@@ -11,6 +11,12 @@
+  *   omega = wheel_sign * Kp * deadband(err)  rồi kẹp ±omega_limit          [rad/s]
+  *
+  * omega được gửi sang ACT_APP (SET_WHEEL_SPEED), vòng trong PI tốc độ nằm ở ACT_APP.
++ *
++ * Mode 2 (ANGLE): tham chiếu là góc quay TƯƠNG ĐỐI do trạm mặt đất đặt, tính từ vị trí
++ * thân lúc nhận lệnh (cùng kiểu với bearing của light_app: dương = quay sang phải).
++ *   rel = imu_right_sign * (imu_angle - imu_ref)   góc thân đã quay sang phải kể từ lúc nhận lệnh
++ *   err = wrap(target - rel)
++ * Không dùng light_app. Góc đặt không phụ thuộc điểm 0 của IMU_APP nên không cần RESET_ANGLE.
+  */
+ 
+ #include <stdbool.h>
+@@ -23,6 +29,13 @@
+ #define ADCS_CTRL_DEFAULT_HOLD_S      2.0f   /* s giữ mục tiêu bằng IMU khi mất ánh sáng   */
+ #define ADCS_CTRL_ABS_MAX_LIMIT       300.0f /* trần cứng, = omega_max mặc định ACT_APP    */
+ 
++/* Mode 2: góc IMU nhảy quá mức này giữa hai mẫu thì coi là IMU_APP đã đặt lại góc
++   (RESET_ANGLE hoặc khởi động lại): bỏ mục tiêu, giữ thân tại chỗ.
++   Ngưỡng = tốc độ lớn nhất của gyro (+-250 deg/s = 4.36 rad/s) * thời gian + dư.        */
++#define ADCS_CTRL_ANGLE_JUMP_RATE     4.4f   /* rad/s                                     */
++#define ADCS_CTRL_ANGLE_JUMP_MARGIN   0.1f   /* rad                                       */
++#define ADCS_CTRL_ANGLE_MAX_TARGET    3.14159265f /* |góc đặt| <= pi rad (180 độ)         */
++
+ /* Dấu quy ước - KIỂM TRA BẰNG THỰC NGHIỆM (xem README bên dưới)                           */
+ /* wheel_sign: +1 nghĩa là sai số dương (ánh sáng bên phải) -> bánh đà quay dương (CCW)    */
+ /*             (động lượng bảo toàn: bánh CCW => thân quay CW = sang phải).                */
+@@ -36,7 +49,8 @@ typedef enum
+     ADCS_CTRL_IDLE        = 0, /* chưa có mục tiêu / bị tắt                          */
+     ADCS_CTRL_LIGHT       = 1, /* đang dùng mẫu ánh sáng mới                         */
+     ADCS_CTRL_IMU_HOLD    = 2, /* mất mẫu ánh sáng mới, tiếp tục theo IMU            */
+-    ADCS_CTRL_LOST        = 3  /* không còn nguồn tin cậy -> omega = 0               */
++    ADCS_CTRL_LOST        = 3, /* không còn nguồn tin cậy -> omega = 0               */
++    ADCS_CTRL_ANGLE       = 4  /* mode 2: bám góc tương đối đặt từ trạm mặt đất      */
+ } ADCS_Ctrl_State_t;
+ 
+ typedef struct
+@@ -67,6 +81,7 @@ typedef struct
+     float    bearing_rad;
+     bool     imu_usable;     /* ADCS_APP_ImuUsable()                                   */
+     float    imu_angle_rad;
++    uint32_t imu_counter;    /* sample_counter của IMU_DATA (mode 2: phát hiện IMU_APP khởi động lại) */
+ } ADCS_Ctrl_In_t;
+ 
+ typedef struct
+@@ -76,10 +91,32 @@ typedef struct
+     ADCS_Ctrl_State_t state;
+ } ADCS_Ctrl_Out_t;
+ 
++/* Bộ nhớ của mode 2 */
++typedef struct
++{
++    bool     have_ref;         /* đã chốt góc IMU làm gốc                             */
++    bool     have_last;        /* đã có mẫu IMU trước để kiểm tra nhảy góc            */
++    float    target_rad;       /* góc cần quay, tương đối so với gốc, dương = phải    */
++    float    ref_imu_rad;      /* góc IMU tại gốc                                     */
++    float    last_imu_rad;
++    uint32_t last_imu_counter;
++    float    since_imu_s;      /* thời gian kể từ mẫu IMU dùng được gần nhất          */
++} ADCS_Angle_Mem_t;
++
+ void ADCS_Ctrl_DefaultParams(ADCS_Ctrl_Params_t *p);
+ bool ADCS_Ctrl_ParamsValid(const ADCS_Ctrl_Params_t *p);
+ void ADCS_Ctrl_Reset(ADCS_Ctrl_Mem_t *m);
+ void ADCS_Ctrl_Step(const ADCS_Ctrl_Params_t *p, ADCS_Ctrl_Mem_t *m, const ADCS_Ctrl_In_t *in, float dt_s,
+                     ADCS_Ctrl_Out_t *out);
+ 
++/* Mode 2 ---------------------------------------------------------------------------- */
++/* Giữ thân tại chỗ: mục tiêu 0, gốc được chốt ở mẫu IMU dùng được tiếp theo. */
++void ADCS_Angle_Reset(ADCS_Angle_Mem_t *a);
++/* Đặt góc quay tương đối tính từ vị trí hiện tại. false nếu góc không hợp lệ (|góc| > pi). */
++bool ADCS_Angle_SetTarget(ADCS_Angle_Mem_t *a, float target_rad, float imu_angle_rad, uint32_t imu_counter);
++/* Một bước vòng P của mode 2. Trả về true nếu vừa phát hiện IMU_APP đặt lại góc
++   (mục tiêu bị bỏ, thân được giữ tại chỗ). */
++bool ADCS_Ctrl_StepAngle(const ADCS_Ctrl_Params_t *p, ADCS_Angle_Mem_t *a, const ADCS_Ctrl_In_t *in, float dt_s,
++                         ADCS_Ctrl_Out_t *out);
++
+ #endif
+diff --git a/apps/adcs_app/fsw/inc/adcs_app_eventids.h b/apps/adcs_app/fsw/inc/adcs_app_eventids.h
+index 9959c18..ab6a321 100644
+--- a/apps/adcs_app/fsw/inc/adcs_app_eventids.h
++++ b/apps/adcs_app/fsw/inc/adcs_app_eventids.h
+@@ -49,5 +49,8 @@
+ #define ADCS_APP_PARAM_ERR_EID     21
+ #define ADCS_APP_WHEEL_MALFORMED_EID 22
+ #define ADCS_APP_WHEEL_TX_ERR_EID  23
++#define ADCS_APP_ANGLE_INF_EID     24
++#define ADCS_APP_ANGLE_ERR_EID     25
++#define ADCS_APP_ANGLE_RESET_EID   26
+ 
+ #endif /* ADCS_APP_EVENTS_H */
+diff --git a/apps/adcs_app/fsw/inc/adcs_app_fcncodes.h b/apps/adcs_app/fsw/inc/adcs_app_fcncodes.h
+index 79b82a7..3cf8861 100644
+--- a/apps/adcs_app/fsw/inc/adcs_app_fcncodes.h
++++ b/apps/adcs_app/fsw/inc/adcs_app_fcncodes.h
+@@ -43,5 +43,6 @@
+ #define ADCS_APP_DISPLAY_PARAM_CC  ADCS_APP_CCVAL(DISPLAY_PARAM)
+ #define ADCS_APP_SET_MODE_CC       ADCS_APP_CCVAL(SET_MODE)
+ #define ADCS_APP_SET_PARAMS_CC     ADCS_APP_CCVAL(SET_PARAMS)
++#define ADCS_APP_SET_TARGET_ANGLE_CC ADCS_APP_CCVAL(SET_TARGET_ANGLE)
+ 
+ #endif
+diff --git a/apps/adcs_app/fsw/src/adcs_app.h b/apps/adcs_app/fsw/src/adcs_app.h
+index 480101a..42625fd 100644
+--- a/apps/adcs_app/fsw/src/adcs_app.h
++++ b/apps/adcs_app/fsw/src/adcs_app.h
+@@ -76,12 +76,13 @@ typedef struct
+     /*
+     ** Outer-loop P controller
+     */
+-    uint8               Mode;           /* 0 = DISABLED (default, safe), 1 = TRACKING */
++    uint8               Mode;           /* 0 = DISABLED (default, safe), 1 = TRACKING, 2 = ANGLE */
+     uint8               AllowSimulated; /* 1 = accept simulated IMU/Light data        */
+     bool                ImuOk;          /* result of ADCS_APP_ImuUsable() this tick   */
+     bool                LightOk;        /* result of ADCS_APP_LightUsable() this tick */
+     ADCS_Ctrl_Params_t  Params;
+     ADCS_Ctrl_Mem_t     CtrlMem;
++    ADCS_Angle_Mem_t    AngleMem;       /* mode 2                                    */
+     ADCS_Ctrl_Out_t     CtrlOut;
+     float               LastOmegaSent;
+     uint32              TicksSinceSend;
+diff --git a/apps/adcs_app/fsw/src/adcs_app_cmds.c b/apps/adcs_app/fsw/src/adcs_app_cmds.c
+index 3c9eca9..5adf87b 100644
+--- a/apps/adcs_app/fsw/src/adcs_app_cmds.c
++++ b/apps/adcs_app/fsw/src/adcs_app_cmds.c
+@@ -169,7 +169,7 @@ CFE_Status_t ADCS_APP_DisplayParamCmd(const ADCS_APP_DisplayParamCmd_t *Msg)
+ }
+ 
+ /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * **/
+-/* SET_MODE: 0 = DISABLED (stop wheel), 1 = TRACKING                          */
++/* SET_MODE: 0 = DISABLED (stop wheel), 1 = TRACKING, 2 = ANGLE              */
+ /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * **/
+ CFE_Status_t ADCS_APP_SetModeCmd(const ADCS_APP_SetModeCmd_t *Msg)
+ {
+@@ -177,12 +177,37 @@ CFE_Status_t ADCS_APP_SetModeCmd(const ADCS_APP_SetModeCmd_t *Msg)
+     {
+         ADCS_APP_Data.CommandErrorCounter++;
+         CFE_EVS_SendEvent(ADCS_APP_PARAM_ERR_EID, CFE_EVS_EventType_ERROR,
+-                          "ADCS: SET_MODE %lu rejected (0 = DISABLED, 1 = TRACKING)", (unsigned long)Msg->Payload.Mode);
++                          "ADCS: SET_MODE %lu rejected (0 = DISABLED, 1 = TRACKING, 2 = ANGLE)",
++                          (unsigned long)Msg->Payload.Mode);
+         return CFE_STATUS_RANGE_ERROR;
+     }
+     ADCS_APP_Data.CommandCounter++;
+     CFE_EVS_SendEvent(ADCS_APP_MODE_INF_EID, CFE_EVS_EventType_INFORMATION, "ADCS: mode = %s",
+-                      Msg->Payload.Mode ? "TRACKING" : "DISABLED");
++                      Msg->Payload.Mode == 2u ? "ANGLE (holding position)"
++                                              : (Msg->Payload.Mode ? "TRACKING" : "DISABLED"));
++    return CFE_SUCCESS;
++}
++
++/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * **/
++/* SET_TARGET_ANGLE: relative rotation from the current attitude, + = right   */
++/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * **/
++CFE_Status_t ADCS_APP_SetTargetAngleCmd(const ADCS_APP_SetTargetAngleCmd_t *Msg)
++{
++    int rc = ADCS_APP_SetTargetAngle(Msg->Payload.AngleRad);
++
++    if (rc != ADCS_APP_ANGLE_OK)
++    {
++        ADCS_APP_Data.CommandErrorCounter++;
++        CFE_EVS_SendEvent(ADCS_APP_ANGLE_ERR_EID, CFE_EVS_EventType_ERROR,
++                          rc == ADCS_APP_ANGLE_NO_IMU
++                              ? "ADCS: SET_TARGET_ANGLE rejected, IMU not usable (calibrating / stale / invalid)"
++                              : "ADCS: SET_TARGET_ANGLE rejected, angle must be finite and within +-180 deg");
++        return CFE_STATUS_RANGE_ERROR;
++    }
++    ADCS_APP_Data.CommandCounter++;
++    CFE_EVS_SendEvent(ADCS_APP_ANGLE_INF_EID, CFE_EVS_EventType_INFORMATION,
++                      "ADCS: mode = ANGLE, rotate %.1f deg (+ = right) from current attitude",
++                      (double)Msg->Payload.AngleRad * 57.2957795131);
+     return CFE_SUCCESS;
+ }
+ 
+diff --git a/apps/adcs_app/fsw/src/adcs_app_cmds.h b/apps/adcs_app/fsw/src/adcs_app_cmds.h
+index 69e3d66..8671ce1 100644
+--- a/apps/adcs_app/fsw/src/adcs_app_cmds.h
++++ b/apps/adcs_app/fsw/src/adcs_app_cmds.h
+@@ -37,5 +37,6 @@ CFE_Status_t ADCS_APP_ProcessCmd(const ADCS_APP_ProcessCmd_t *Msg);
+ CFE_Status_t ADCS_APP_DisplayParamCmd(const ADCS_APP_DisplayParamCmd_t *Msg);
+ CFE_Status_t ADCS_APP_SetModeCmd(const ADCS_APP_SetModeCmd_t *Msg);
+ CFE_Status_t ADCS_APP_SetParamsCmd(const ADCS_APP_SetParamsCmd_t *Msg);
++CFE_Status_t ADCS_APP_SetTargetAngleCmd(const ADCS_APP_SetTargetAngleCmd_t *Msg);
+ 
+ #endif /* ADCS_APP_CMDS_H */
+diff --git a/apps/adcs_app/fsw/src/adcs_app_control.c b/apps/adcs_app/fsw/src/adcs_app_control.c
+index 1b982ae..1d32706 100644
+--- a/apps/adcs_app/fsw/src/adcs_app_control.c
++++ b/apps/adcs_app/fsw/src/adcs_app_control.c
+@@ -101,3 +101,89 @@ void ADCS_Ctrl_Step(const ADCS_Ctrl_Params_t *p, ADCS_Ctrl_Mem_t *m, const ADCS_
+     out->error_rad       = err;
+     out->omega_cmd_rad_s = Clamp(p->wheel_sign * p->kp * Deadband(err, p->deadband_rad), p->omega_limit_rad_s);
+ }
++
++/* ------------------------------------------------------------------------------------ */
++/* Mode 2: bám góc tương đối đặt từ trạm mặt đất                                        */
++/* ------------------------------------------------------------------------------------ */
++/* Không dùng fmodf: adcs_app.so không link libm, cFE sẽ báo thiếu symbol fmodf khi nạp module. */
++static float WrapPi(float a)
++{
++    const float two_pi = 6.28318531f;
++    if (!isfinite(a) || fabsf(a) > 1.0e6f)
++    {
++        return 0.0f;
++    }
++    a -= two_pi * (float)(int32_t)(a / two_pi);
++    if (a > 3.14159265f)   a -= two_pi;
++    if (a < -3.14159265f)  a += two_pi;
++    return a;
++}
++
++void ADCS_Angle_Reset(ADCS_Angle_Mem_t *a)
++{
++    memset(a, 0, sizeof(*a));
++}
++
++bool ADCS_Angle_SetTarget(ADCS_Angle_Mem_t *a, float target_rad, float imu_angle_rad, uint32_t imu_counter)
++{
++    if (!isfinite(target_rad) || fabsf(target_rad) > ADCS_CTRL_ANGLE_MAX_TARGET || !isfinite(imu_angle_rad))
++    {
++        return false;
++    }
++    a->target_rad       = target_rad;
++    a->ref_imu_rad      = imu_angle_rad;
++    a->have_ref         = true;
++    a->last_imu_rad     = imu_angle_rad;
++    a->last_imu_counter = imu_counter;
++    a->have_last        = true;
++    a->since_imu_s      = 0.0f;
++    return true;
++}
++
++bool ADCS_Ctrl_StepAngle(const ADCS_Ctrl_Params_t *p, ADCS_Angle_Mem_t *a, const ADCS_Ctrl_In_t *in, float dt_s,
++                         ADCS_Ctrl_Out_t *out)
++{
++    bool  ref_reset = false;
++    float rel, err;
++
++    out->state           = ADCS_CTRL_LOST;
++    out->error_rad       = 0.0f;
++    out->omega_cmd_rad_s = 0.0f;
++
++    if (!in->imu_usable)
++    {
++        /* Không có IMU thì không biết thân đang ở đâu => dừng, nhưng giữ mục tiêu và gốc. */
++        a->since_imu_s += dt_s;
++        return false;
++    }
++
++    if (a->have_last)
++    {
++        float jump_lim = ADCS_CTRL_ANGLE_JUMP_RATE * (a->since_imu_s + dt_s) + ADCS_CTRL_ANGLE_JUMP_MARGIN;
++        if (in->imu_counter < a->last_imu_counter || fabsf(in->imu_angle_rad - a->last_imu_rad) > jump_lim)
++        {
++            /* IMU_APP khởi động lại hoặc RESET_ANGLE: gốc cũ mất nghĩa. */
++            a->have_ref   = false;
++            a->target_rad = 0.0f;
++            ref_reset     = true;
++        }
++    }
++    a->last_imu_rad     = in->imu_angle_rad;
++    a->last_imu_counter = in->imu_counter;
++    a->have_last        = true;
++    a->since_imu_s      = 0.0f;
++
++    if (!a->have_ref)
++    {
++        a->ref_imu_rad = in->imu_angle_rad; /* giữ tại vị trí hiện tại */
++        a->have_ref    = true;
++    }
++
++    rel = p->imu_right_sign * (in->imu_angle_rad - a->ref_imu_rad);
++    err = WrapPi(a->target_rad - rel);
++
++    out->state           = ADCS_CTRL_ANGLE;
++    out->error_rad       = err;
++    out->omega_cmd_rad_s = Clamp(p->wheel_sign * p->kp * Deadband(err, p->deadband_rad), p->omega_limit_rad_s);
++    return ref_reset;
++}
+diff --git a/apps/adcs_app/fsw/src/adcs_app_dispatch.c b/apps/adcs_app/fsw/src/adcs_app_dispatch.c
+index 505c6f7..c2972de 100644
+--- a/apps/adcs_app/fsw/src/adcs_app_dispatch.c
++++ b/apps/adcs_app/fsw/src/adcs_app_dispatch.c
+@@ -126,6 +126,13 @@ void ADCS_APP_ProcessGroundCommand(const CFE_SB_Buffer_t *SBBufPtr)
+             }
+             break;
+ 
++        case ADCS_APP_SET_TARGET_ANGLE_CC:
++            if (ADCS_APP_VerifyCmdLength(&SBBufPtr->Msg, sizeof(ADCS_APP_SetTargetAngleCmd_t)))
++            {
++                ADCS_APP_SetTargetAngleCmd((const ADCS_APP_SetTargetAngleCmd_t *)SBBufPtr);
++            }
++            break;
++
+         case ADCS_APP_DISPLAY_PARAM_CC:
+             if (ADCS_APP_VerifyCmdLength(&SBBufPtr->Msg, sizeof(ADCS_APP_DisplayParamCmd_t)))
+             {
+diff --git a/apps/adcs_app/fsw/src/adcs_app_loop.c b/apps/adcs_app/fsw/src/adcs_app_loop.c
+index 99cb66f..85ccd38 100644
+--- a/apps/adcs_app/fsw/src/adcs_app_loop.c
++++ b/apps/adcs_app/fsw/src/adcs_app_loop.c
+@@ -71,7 +71,7 @@ void ADCS_APP_ReceiveWheel(const CFE_SB_Buffer_t *buffer)
+ 
+ bool ADCS_APP_SetMode(uint32 mode)
+ {
+-    if (mode > 1u)
++    if (mode > 2u)
+     {
+         return false;
+     }
+@@ -80,6 +80,7 @@ bool ADCS_APP_SetMode(uint32 mode)
+         ADCS_APP_StopWheel();
+     }
+     ADCS_Ctrl_Reset(&ADCS_APP_Data.CtrlMem);
++    ADCS_Angle_Reset(&ADCS_APP_Data.AngleMem); /* mode 2: giữ tại chỗ cho tới khi có góc đặt */
+     ADCS_APP_Data.CtrlOut.omega_cmd_rad_s = 0.0f;
+     ADCS_APP_Data.CtrlOut.error_rad       = 0.0f;
+     ADCS_APP_Data.CtrlOut.state           = ADCS_CTRL_IDLE;
+@@ -87,6 +88,28 @@ bool ADCS_APP_SetMode(uint32 mode)
+     return true;
+ }
+ 
++int ADCS_APP_SetTargetAngle(float angle_rad)
++{
++    bool allow_sim = (ADCS_APP_Data.AllowSimulated != 0u);
++
++    if (!isfinite(angle_rad) || fabsf(angle_rad) > ADCS_CTRL_ANGLE_MAX_TARGET)
++    {
++        return ADCS_APP_ANGLE_BAD_VALUE;
++    }
++    /* Gốc là góc IMU NGAY LÚC NÀY, nên IMU phải đang dùng được. */
++    if (!ADCS_APP_ImuUsable(allow_sim))
++    {
++        return ADCS_APP_ANGLE_NO_IMU;
++    }
++    if (ADCS_APP_Data.Mode != 2u)
++    {
++        (void)ADCS_APP_SetMode(2u);
++    }
++    (void)ADCS_Angle_SetTarget(&ADCS_APP_Data.AngleMem, angle_rad, ADCS_APP_Data.Imu.angle_rad,
++                               ADCS_APP_Data.Imu.sample_counter);
++    return ADCS_APP_ANGLE_OK;
++}
++
+ void ADCS_APP_OnWakeup(void)
+ {
+     ADCS_Ctrl_In_t     in;
+@@ -121,13 +144,26 @@ void ADCS_APP_OnWakeup(void)
+     in.bearing_rad   = ADCS_APP_Data.Light.bearing_rad;
+     in.imu_usable    = ADCS_APP_Data.ImuOk;
+     in.imu_angle_rad = ADCS_APP_Data.Imu.angle_rad;
++    in.imu_counter   = ADCS_APP_Data.Imu.sample_counter;
+ 
+-    ADCS_Ctrl_Step(&ADCS_APP_Data.Params, &ADCS_APP_Data.CtrlMem, &in, dt, &out);
++    if (ADCS_APP_Data.Mode == 2u)
++    {
++        /* Mode 2: tham chiếu là góc đặt từ trạm mặt đất, không dùng light_app. */
++        if (ADCS_Ctrl_StepAngle(&ADCS_APP_Data.Params, &ADCS_APP_Data.AngleMem, &in, dt, &out))
++        {
++            CFE_EVS_SendEvent(ADCS_APP_ANGLE_RESET_EID, CFE_EVS_EventType_ERROR,
++                              "ADCS mode 2: IMU angle was reset (RESET_ANGLE / IMU_APP restart); target dropped, holding position");
++        }
++    }
++    else
++    {
++        ADCS_Ctrl_Step(&ADCS_APP_Data.Params, &ADCS_APP_Data.CtrlMem, &in, dt, &out);
++    }
+ 
+     if (out.state != ADCS_APP_Data.CtrlOut.state)
+     {
+         CFE_EVS_SendEvent(ADCS_APP_CTRL_STATE_INF_EID, CFE_EVS_EventType_INFORMATION,
+-                          "ADCS control state %u -> %u (0=IDLE 1=LIGHT 2=IMU_HOLD 3=LOST) err=%.2fdeg",
++                          "ADCS control state %u -> %u (0=IDLE 1=LIGHT 2=IMU_HOLD 3=LOST 4=ANGLE) err=%.2fdeg",
+                           (unsigned int)ADCS_APP_Data.CtrlOut.state, (unsigned int)out.state,
+                           (double)out.error_rad * 57.2957795131);
+     }
+@@ -161,4 +197,9 @@ void ADCS_APP_FillHk(void)
+     h->LightUsable    = ADCS_APP_Data.LightOk ? 1 : 0;
+     h->WheelValid     = (ADCS_APP_Data.WheelReceived && ADCS_APP_Data.Wheel.valid) ? 1 : 0;
+     h->AllowSimulated = ADCS_APP_Data.AllowSimulated;
++    h->TargetAngleRad = ADCS_APP_Data.AngleMem.target_rad;
++    h->RelAngleRad    = ADCS_APP_Data.AngleMem.have_ref
++                            ? ADCS_APP_Data.Params.imu_right_sign *
++                                  (ADCS_APP_Data.AngleMem.last_imu_rad - ADCS_APP_Data.AngleMem.ref_imu_rad)
++                            : 0.0f;
+ }
+diff --git a/apps/adcs_app/fsw/src/adcs_app_loop.h b/apps/adcs_app/fsw/src/adcs_app_loop.h
+index d8fd7de..ee9db19 100644
+--- a/apps/adcs_app/fsw/src/adcs_app_loop.h
++++ b/apps/adcs_app/fsw/src/adcs_app_loop.h
+@@ -11,6 +11,12 @@ void ADCS_APP_ReceiveWheel(const CFE_SB_Buffer_t *buffer);
+ /* Áp dụng mode / tham số (gọi từ lệnh). Trả về false nếu bị từ chối. */
+ bool ADCS_APP_SetMode(uint32 mode);
+ 
++/* Mode 2: đặt góc quay tương đối (rad, dương = phải) tính từ vị trí hiện tại, tự chuyển sang mode 2. */
++#define ADCS_APP_ANGLE_OK          0
++#define ADCS_APP_ANGLE_BAD_VALUE   1
++#define ADCS_APP_ANGLE_NO_IMU      2
++int ADCS_APP_SetTargetAngle(float angle_rad);
++
+ /* Dừng bánh đà (gửi STOP_WHEEL sang ACT_APP). Dùng khi tắt/thoát. */
+ void ADCS_APP_StopWheel(void);
+ 
+diff --git a/apps/adcs_app/tests/test_control.c b/apps/adcs_app/tests/test_control.c
+index 1bc1ab4..6cda2a2 100644
+--- a/apps/adcs_app/tests/test_control.c
++++ b/apps/adcs_app/tests/test_control.c
+@@ -89,6 +89,87 @@ int main(void)
+         printf("closed-loop: residual error %.4f rad (deadband %.3f)\n", (double)(theta_light - theta), (double)p.deadband_rad);
+         CHECK(fabsf(theta_light - theta) <= p.deadband_rad + 0.02f);
+     }
++
++    /* ---------------- Mode 2: góc tương đối đặt từ trạm mặt đất ---------------- */
++    {
++        ADCS_Angle_Mem_t a; ADCS_Ctrl_In_t i2 = {0};
++
++        /* 11. vào mode 2 chưa có góc đặt: chốt gốc tại chỗ, sai số 0 */
++        ADCS_Angle_Reset(&a);
++        i2.imu_usable = true; i2.imu_angle_rad = 1.0f; i2.imu_counter = 100;
++        CHECK(!ADCS_Ctrl_StepAngle(&p, &a, &i2, 0.1f, &o));
++        CHECK(o.state == ADCS_CTRL_ANGLE && o.error_rad == 0.0f && o.omega_cmd_rad_s == 0.0f);
++
++        /* 12. đặt +0.5 rad (phải) -> omega dương = cùng dấu với ánh sáng bên phải */
++        CHECK(ADCS_Angle_SetTarget(&a, 0.5f, 1.0f, 100));
++        i2.imu_counter = 101;
++        ADCS_Ctrl_StepAngle(&p, &a, &i2, 0.1f, &o);
++        CHECK(fabsf(o.error_rad - 0.5f) < 1e-5f && fabsf(o.omega_cmd_rad_s - p.kp * (0.5f - p.deadband_rad)) < 1e-3f);
++
++        /* 13. thân quay phải 0.2 rad (IMU giảm 0.2) -> còn 0.3 */
++        i2.imu_angle_rad = 0.8f; i2.imu_counter = 102;
++        ADCS_Ctrl_StepAngle(&p, &a, &i2, 0.1f, &o);
++        CHECK(fabsf(o.error_rad - 0.3f) < 1e-5f);
++
++        /* 14. góc trái âm -> omega âm; góc ngoài +-pi bị từ chối */
++        CHECK(ADCS_Angle_SetTarget(&a, -0.4f, 0.8f, 102));
++        i2.imu_counter = 103;
++        ADCS_Ctrl_StepAngle(&p, &a, &i2, 0.1f, &o);
++        CHECK(o.omega_cmd_rad_s < 0.0f);
++        CHECK(!ADCS_Angle_SetTarget(&a, 3.5f, 0.8f, 103) && !ADCS_Angle_SetTarget(&a, NAN, 0.8f, 103));
++        CHECK(fabsf(a.target_rad + 0.4f) < 1e-6f); /* lệnh hỏng không đổi mục tiêu cũ */
++
++        /* 15. mất IMU -> dừng nhưng giữ mục tiêu; IMU về -> tiếp tục */
++        i2.imu_usable = false;
++        for (int k = 0; k < 20; k++) ADCS_Ctrl_StepAngle(&p, &a, &i2, 0.1f, &o);
++        CHECK(o.state == ADCS_CTRL_LOST && o.omega_cmd_rad_s == 0.0f);
++        i2.imu_usable = true; i2.imu_counter = 125;
++        CHECK(!ADCS_Ctrl_StepAngle(&p, &a, &i2, 0.1f, &o));
++        CHECK(o.state == ADCS_CTRL_ANGLE && fabsf(o.error_rad + 0.4f) < 1e-5f);
++
++        /* 16. RESET_ANGLE (góc nhảy về 0) -> bỏ mục tiêu, giữ tại chỗ */
++        i2.imu_angle_rad = 0.0f; i2.imu_counter = 126;
++        CHECK(ADCS_Ctrl_StepAngle(&p, &a, &i2, 0.1f, &o));
++        CHECK(o.error_rad == 0.0f && o.omega_cmd_rad_s == 0.0f && a.target_rad == 0.0f);
++
++        /* 17. IMU_APP khởi động lại (counter lùi) -> cũng bỏ mục tiêu */
++        CHECK(ADCS_Angle_SetTarget(&a, 0.3f, 0.0f, 126));
++        i2.imu_counter = 3;
++        CHECK(ADCS_Ctrl_StepAngle(&p, &a, &i2, 0.1f, &o));
++        CHECK(a.target_rad == 0.0f);
++
++        /* 18. góc vòng: đặt 170 độ, thân lỡ quay 190 độ -> sai số -20 độ (quay lại ngắn nhất) */
++        CHECK(ADCS_Angle_SetTarget(&a, 2.967f, 0.0f, 3));
++        a.since_imu_s = 10.0f; /* bỏ qua kiểm tra nhảy góc cho bước giả lập này */
++        i2.imu_angle_rad = -3.316f; i2.imu_counter = 4;
++        ADCS_Ctrl_StepAngle(&p, &a, &i2, 0.1f, &o);
++        CHECK(fabsf(o.error_rad + 0.349f) < 1e-3f);
++
++        /* 19. vòng kín: quay 90 độ sang phải rồi dừng trong vùng chết */
++        {
++            /* quán tính theo mô hình thật (J_s = 5.6e-3, J_w = 8.6e-5), tau = 0.8 s như ACT_APP */
++            const float Ib = 5.6e-3f, Iw = 8.6e-5f, dt = 0.1f, tau = 0.8f;
++            float theta = 0.0f, w_body = 0.0f, w_wheel = 0.0f, imu = 0.3f, w_body_max = 0.0f;
++            uint32_t n = 0; int resets = 0;
++            ADCS_Angle_Reset(&a);
++            CHECK(ADCS_Angle_SetTarget(&a, 1.5708f, imu, n));
++            for (int k = 0; k < 600; k++)
++            {
++                ADCS_Ctrl_In_t i3 = {0};
++                i3.imu_usable = true; i3.imu_angle_rad = imu; i3.imu_counter = ++n;
++                resets += ADCS_Ctrl_StepAngle(&p, &a, &i3, dt, &o);
++                if (fabsf(w_body) > w_body_max) w_body_max = fabsf(w_body);
++                float w_new = w_wheel + (o.omega_cmd_rad_s - w_wheel) * (dt / tau);
++                w_body -= (Iw / Ib) * (w_new - w_wheel);
++                w_wheel = w_new;
++                theta += -w_body * dt;
++                imu   += p.imu_right_sign * (-w_body * dt);
++            }
++            printf("mode 2 closed-loop: rotated %.2f deg, target 90 deg, peak body rate %.1f deg/s\n",
++                   (double)theta * 57.2957795131, (double)w_body_max * 57.2957795131);
++            CHECK(resets == 0 && fabsf(1.5708f - theta) <= p.deadband_rad + 0.02f);
++        }
++    }
+     printf(fails ? "%d FAILED\n" : "ALL PASSED\n", fails);
+     return fails != 0;
+ }
+diff --git a/demo/ADCS_Hardware_Test_README.md b/demo/ADCS_Hardware_Test_README.md
+index 039ba24..420ad44 100644
+--- a/demo/ADCS_Hardware_Test_README.md
++++ b/demo/ADCS_Hardware_Test_README.md
+@@ -215,7 +215,19 @@ Checklist:
+ 4. Che nguồn sáng tạm thời  
+    - Có thể sang `IMU_HOLD`, sau đó `LOST` và dừng nếu mất dữ liệu tin cậy
+ 
+-#### 5.4. Tắt mode
++#### 5.4. Mode 2: bám góc đặt từ trạm mặt đất
++- `python3 adcs_mode.py 2`: vào mode 2, thân được giữ tại vị trí hiện tại
++- `python3 adcs_angle.py 90`: quay 90 độ sang phải tính từ vị trí lúc gửi lệnh (âm = trái, tối đa ±180)
++  - Lệnh tự chuyển sang mode 2; bị từ chối nếu IMU chưa dùng được (đang hiệu chuẩn, dữ liệu cũ)
++  - Không gửi `RESET_ANGLE` cho IMU_APP khi đang ở mode 2: ADCS phát hiện góc nhảy, bỏ mục tiêu và giữ tại chỗ
++
++Checklist:
++- [ ] State = `ANGLE` (4), `TargetAngleRad` đúng góc đã gửi
++- [ ] `RelAngleRad` tăng dần tới `TargetAngleRad`, `ErrorRad` về trong vùng chết
++- [ ] Đo bằng thước đo góc: thân quay đúng chiều và đúng góc
++- [ ] Mất IMU: state `LOST`, bánh đà dừng; IMU về lại thì tiếp tục tới đúng góc cũ
++
++#### 5.5. Tắt mode
+ - Chuyển mode về DISABLED
+ - [ ] Bánh đà dừng
+ - [ ] Không còn phát lệnh tốc độ mới
+@@ -237,6 +249,7 @@ Checklist:
+ | ACT quay âm |  |  |  |
+ | ACT stop |  |  |  |
+ | ADCS mode tracking |  |  |  |
++| ADCS mode 2 (góc đặt) |  |  |  |
+ | Phản xạ theo ánh sáng |  |  |  |
+ | Disable/stop an toàn |  |  |  |
+ 
+diff --git a/tools/cFS-GroundSystem/Subsystems/cmdGui/CommandFiles/adcs_app_cmd b/tools/cFS-GroundSystem/Subsystems/cmdGui/CommandFiles/adcs_app_cmd
+index 16822abdecf0345040dbe6fe2b65550012399199..23c865194360fdb95c8cab71a8c460b17dcbf711 100644
+GIT binary patch
+delta 53
+zcmeBTT+7JPz%q5wM3!9X9vMd$=iqq9fPna5*O2%S#~^ptka$NwcOTb@xe}Z`jAm0(
+IGZ<6#0K2jfCjbBd
+
+delta 21
+ccmZ3>*u}`wz%sRdB1`VX2_mei8H}lV07=vaa{vGU
+
+diff --git a/tools/cFS-GroundSystem/Subsystems/cmdGui/ParameterFiles/ADCS_APP_SET_MODE_CC b/tools/cFS-GroundSystem/Subsystems/cmdGui/ParameterFiles/ADCS_APP_SET_MODE_CC
+index d47a7acba5566ecc774ec789b2e7c2969aa25c18..be17fc1bcf07ffc695992875d286a001f882bbe6 100644
+GIT binary patch
+delta 63
+zcmWGcWNBcT8a9zd(?rHVp(L?HN5N1bDKS@}I596>N5KfpPR~!Ck{COsheKDlG&8Tn
+N*a*bSU`tHZ0{~Tl6UzVq
+
+delta 47
+zcmYccWNBcT>Nb%@Q-#Msp(L?HN5N1bDKU3SV(gS24qe^S%)Am~BM>ixEiqLO07}db
+As{jB1
+
+diff --git a/tools/cFS-GroundSystem/Subsystems/cmdGui/ParameterFiles/ADCS_APP_SET_TARGET_ANGLE_CC b/tools/cFS-GroundSystem/Subsystems/cmdGui/ParameterFiles/ADCS_APP_SET_TARGET_ANGLE_CC
+new file mode 100644
+index 0000000000000000000000000000000000000000..e3dd4b32a79a0d354a8e7d84dafed5892d0d1be3
+GIT binary patch
+literal 95
+zcmZo*nHs_X0kKmwVyE=5rsd=(mP|>EozlbMn3tZD8kCp<<}rXtiK4_59R+O#TZMv*
+d#7rH9lG6OVbcK}sOt37wt}a}A23umP9stOHAZ7pn
+
+literal 0
+HcmV?d00001
+
+diff --git a/tools/cFS-GroundSystem/Subsystems/cmdGui/adcs_app_gs_hdr.h b/tools/cFS-GroundSystem/Subsystems/cmdGui/adcs_app_gs_hdr.h
+index 8dc1e68..083eeae 100644
+--- a/tools/cFS-GroundSystem/Subsystems/cmdGui/adcs_app_gs_hdr.h
++++ b/tools/cFS-GroundSystem/Subsystems/cmdGui/adcs_app_gs_hdr.h
+@@ -2,11 +2,12 @@
+ #define ADCS_APP_RESET_COUNTERS_CC  1
+ #define ADCS_APP_SET_MODE_CC        4
+ #define ADCS_APP_SET_PARAMS_CC      5
++#define ADCS_APP_SET_TARGET_ANGLE_CC 6
+ 
+ typedef struct
+ {
+     uint8   CmdHeader[CFE_SB_CMD_HDR_SIZE];
+-    uint32  Mode;            /* 0 = DISABLED, 1 = TRACKING */
++    uint32  Mode;            /* 0 = DISABLED, 1 = TRACKING, 2 = ANGLE */
+ } ADCS_APP_SetMode_t;
+ 
+ typedef struct
+@@ -17,3 +18,9 @@ typedef struct
+     float   DeadbandRad;     /* rad */
+     uint32  AllowSimulated;  /* 0 / 1 */
+ } ADCS_APP_SetParams_t;
++
++typedef struct
++{
++    uint8   CmdHeader[CFE_SB_CMD_HDR_SIZE];
++    float   AngleRad;        /* rad, tuong doi tu vi tri hien tai, + = phai, |x| <= 3.1416 */
++} ADCS_APP_SetTargetAngle_t;

@@ -37,5 +37,6 @@ CFE_Status_t ADCS_APP_ProcessCmd(const ADCS_APP_ProcessCmd_t *Msg);
 CFE_Status_t ADCS_APP_DisplayParamCmd(const ADCS_APP_DisplayParamCmd_t *Msg);
 CFE_Status_t ADCS_APP_SetModeCmd(const ADCS_APP_SetModeCmd_t *Msg);
 CFE_Status_t ADCS_APP_SetParamsCmd(const ADCS_APP_SetParamsCmd_t *Msg);
+CFE_Status_t ADCS_APP_SetTargetAngleCmd(const ADCS_APP_SetTargetAngleCmd_t *Msg);
 
 #endif /* ADCS_APP_CMDS_H */

@@ -126,6 +126,13 @@ void ADCS_APP_ProcessGroundCommand(const CFE_SB_Buffer_t *SBBufPtr)
             }
             break;
 
+        case ADCS_APP_SET_TARGET_ANGLE_CC:
+            if (ADCS_APP_VerifyCmdLength(&SBBufPtr->Msg, sizeof(ADCS_APP_SetTargetAngleCmd_t)))
+            {
+                ADCS_APP_SetTargetAngleCmd((const ADCS_APP_SetTargetAngleCmd_t *)SBBufPtr);
+            }
+            break;
+
         case ADCS_APP_DISPLAY_PARAM_CC:
             if (ADCS_APP_VerifyCmdLength(&SBBufPtr->Msg, sizeof(ADCS_APP_DisplayParamCmd_t)))
             {

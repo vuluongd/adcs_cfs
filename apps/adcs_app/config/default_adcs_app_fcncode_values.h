@@ -42,6 +42,7 @@ enum ADCS_APP_FunctionCode_
     ADCS_APP_FunctionCode_DISPLAY_PARAM  = 3,
     ADCS_APP_FunctionCode_SET_MODE       = 4,
     ADCS_APP_FunctionCode_SET_PARAMS     = 5,
+    ADCS_APP_FunctionCode_SET_TARGET_ANGLE = 6,
 };
 
 #endif

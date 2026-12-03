@@ -75,6 +75,12 @@ typedef struct
 
 typedef struct
 {
+    CFE_MSG_CommandHeader_t           CommandHeader;
+    ADCS_APP_SetTargetAngle_Payload_t Payload;
+} ADCS_APP_SetTargetAngleCmd_t;
+
+typedef struct
+{
     CFE_MSG_CommandHeader_t      CommandHeader;
     ADCS_APP_SetParams_Payload_t Payload;
 } ADCS_APP_SetParamsCmd_t;

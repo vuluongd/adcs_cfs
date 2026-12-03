@@ -76,12 +76,13 @@ typedef struct
     /*
     ** Outer-loop P controller
     */
-    uint8               Mode;           /* 0 = DISABLED (default, safe), 1 = TRACKING */
+    uint8               Mode;           /* 0 = DISABLED (default, safe), 1 = TRACKING, 2 = ANGLE */
     uint8               AllowSimulated; /* 1 = accept simulated IMU/Light data        */
     bool                ImuOk;          /* result of ADCS_APP_ImuUsable() this tick   */
     bool                LightOk;        /* result of ADCS_APP_LightUsable() this tick */
     ADCS_Ctrl_Params_t  Params;
     ADCS_Ctrl_Mem_t     CtrlMem;
+    ADCS_Angle_Mem_t    AngleMem;       /* mode 2                                    */
     ADCS_Ctrl_Out_t     CtrlOut;
     float               LastOmegaSent;
     uint32              TicksSinceSend;
