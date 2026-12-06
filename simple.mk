@@ -1,1 +1,0 @@
-./cfe/cmake/Makefile.sample
