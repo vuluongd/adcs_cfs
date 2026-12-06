@@ -2,3 +2,6 @@
 
 build-native_std/
 .vscode/
+__pycache__/
+*.pyc
+camera/fake_*.png
